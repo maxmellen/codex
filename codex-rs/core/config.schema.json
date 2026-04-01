@@ -1978,6 +1978,10 @@
       "description": "Optional commit attribution text for commit message co-author trailers.\n\nSet to an empty string to disable automatic commit attribution.",
       "type": "string"
     },
+    "commit_committer": {
+      "description": "Optional git committer identity override for Codex-spawned commands.\n\nSet to an empty string to disable the override. Must use `Name <email>` format.",
+      "type": "string"
+    },
     "compact_prompt": {
       "description": "Compact prompt used for history compaction.",
       "type": "string"

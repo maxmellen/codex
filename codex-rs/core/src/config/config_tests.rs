@@ -244,6 +244,140 @@ web_search = false
 }
 
 #[test]
+fn commit_committer_normalizes_and_overrides_shell_environment_policy() -> std::io::Result<()> {
+    let cfg: ConfigToml = toml::from_str(
+        r#"
+commit_committer = "  Codex Bot <noreply@example.com>  "
+
+[shell_environment_policy.set]
+GIT_COMMITTER_NAME = "User Name"
+GIT_COMMITTER_EMAIL = "user@example.com"
+UNCHANGED = "still-here"
+"#,
+    )
+    .expect("TOML deserialization should succeed");
+
+    let codex_home = tempdir()?;
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.path().to_path_buf(),
+    )?;
+
+    assert_eq!(
+        config.commit_committer.as_deref(),
+        Some("Codex Bot <noreply@example.com>")
+    );
+    assert_eq!(
+        config
+            .permissions
+            .shell_environment_policy
+            .r#set
+            .get("GIT_COMMITTER_NAME")
+            .map(String::as_str),
+        Some("Codex Bot")
+    );
+    assert_eq!(
+        config
+            .permissions
+            .shell_environment_policy
+            .r#set
+            .get("GIT_COMMITTER_EMAIL")
+            .map(String::as_str),
+        Some("noreply@example.com")
+    );
+    assert_eq!(
+        config
+            .permissions
+            .shell_environment_policy
+            .r#set
+            .get("UNCHANGED")
+            .map(String::as_str),
+        Some("still-here")
+    );
+
+    Ok(())
+}
+
+#[test]
+fn commit_committer_blank_disables_override() -> std::io::Result<()> {
+    let cfg: ConfigToml = toml::from_str(
+        r#"
+commit_committer = "   "
+
+[shell_environment_policy.set]
+GIT_COMMITTER_NAME = "User Name"
+GIT_COMMITTER_EMAIL = "user@example.com"
+"#,
+    )
+    .expect("TOML deserialization should succeed");
+
+    let codex_home = tempdir()?;
+    let config = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.path().to_path_buf(),
+    )?;
+
+    assert_eq!(config.commit_committer, None);
+    assert_eq!(
+        config
+            .permissions
+            .shell_environment_policy
+            .r#set
+            .get("GIT_COMMITTER_NAME")
+            .map(String::as_str),
+        Some("User Name")
+    );
+    assert_eq!(
+        config
+            .permissions
+            .shell_environment_policy
+            .r#set
+            .get("GIT_COMMITTER_EMAIL")
+            .map(String::as_str),
+        Some("user@example.com")
+    );
+
+    Ok(())
+}
+
+#[test]
+fn commit_committer_rejects_invalid_values() {
+    for (value, expected) in [
+        (
+            "\"Codex Bot\"",
+            "commit_committer must use `Name <email>` format",
+        ),
+        (
+            "\"<noreply@example.com>\"",
+            "commit_committer name must not be empty",
+        ),
+        (
+            "\"Codex Bot <>\"",
+            "commit_committer email must not be empty",
+        ),
+        (
+            "\"Codex Bot <noreply@example.com\"",
+            "commit_committer must use `Name <email>` format",
+        ),
+    ] {
+        let cfg: ConfigToml = toml::from_str(&format!("commit_committer = {value}"))
+            .expect("TOML deserialization should succeed");
+        let codex_home = tempdir().expect("tempdir");
+        let err = Config::load_from_base_config_with_overrides(
+            cfg,
+            ConfigOverrides::default(),
+            codex_home.path().to_path_buf(),
+        )
+        .expect_err("config load should fail");
+
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(err.to_string(), expected, "unexpected error for {value}");
+    }
+}
+
+#[test]
 fn rejects_provider_auth_with_env_key() {
     let err = toml::from_str::<ConfigToml>(
         r#"
@@ -4471,6 +4605,7 @@ fn test_precedence_fixture_with_o3_profile() -> std::io::Result<()> {
             guardian_developer_instructions: None,
             compact_prompt: None,
             commit_attribution: None,
+            commit_committer: None,
             forced_chatgpt_workspace_id: None,
             forced_login_method: None,
             include_apply_patch_tool: false,
@@ -4613,6 +4748,7 @@ fn test_precedence_fixture_with_gpt3_profile() -> std::io::Result<()> {
         guardian_developer_instructions: None,
         compact_prompt: None,
         commit_attribution: None,
+        commit_committer: None,
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         include_apply_patch_tool: false,
@@ -4753,6 +4889,7 @@ fn test_precedence_fixture_with_zdr_profile() -> std::io::Result<()> {
         guardian_developer_instructions: None,
         compact_prompt: None,
         commit_attribution: None,
+        commit_committer: None,
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         include_apply_patch_tool: false,
@@ -4879,6 +5016,7 @@ fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         guardian_developer_instructions: None,
         compact_prompt: None,
         commit_attribution: None,
+        commit_committer: None,
         forced_chatgpt_workspace_id: None,
         forced_login_method: None,
         include_apply_patch_tool: false,
