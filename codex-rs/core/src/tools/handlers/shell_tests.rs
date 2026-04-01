@@ -122,6 +122,54 @@ async fn shell_command_handler_to_exec_params_uses_session_shell_and_turn_contex
     assert_eq!(exec_params.arg0, None);
 }
 
+#[tokio::test]
+async fn shell_command_handler_to_exec_params_includes_git_committer_env_overrides() {
+    let (session, mut turn_context) = make_session_and_context().await;
+    turn_context
+        .shell_environment_policy
+        .r#set
+        .insert("GIT_COMMITTER_NAME".to_string(), "Codex Bot".to_string());
+    turn_context.shell_environment_policy.r#set.insert(
+        "GIT_COMMITTER_EMAIL".to_string(),
+        "noreply@example.com".to_string(),
+    );
+
+    let params = ShellCommandToolCallParams {
+        command: "echo hello".to_string(),
+        workdir: None,
+        login: None,
+        timeout_ms: None,
+        sandbox_permissions: None,
+        additional_permissions: None,
+        prefix_rule: None,
+        justification: None,
+    };
+
+    let exec_params = ShellCommandHandler::to_exec_params(
+        &params,
+        &session,
+        &turn_context,
+        session.conversation_id,
+        /*allow_login_shell*/ true,
+    )
+    .expect("exec params should be created");
+
+    assert_eq!(
+        exec_params
+            .env
+            .get("GIT_COMMITTER_NAME")
+            .map(String::as_str),
+        Some("Codex Bot")
+    );
+    assert_eq!(
+        exec_params
+            .env
+            .get("GIT_COMMITTER_EMAIL")
+            .map(String::as_str),
+        Some("noreply@example.com")
+    );
+}
+
 #[test]
 fn shell_command_handler_respects_explicit_login_flag() {
     let (_tx, shell_snapshot) = watch::channel(Some(Arc::new(ShellSnapshot {

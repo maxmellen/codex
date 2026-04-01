@@ -103,6 +103,35 @@ fn test_set_overrides() {
 }
 
 #[test]
+fn populate_env_keeps_git_committer_overrides() {
+    let vars = make_vars(&[("PATH", "/usr/bin")]);
+
+    let mut policy = ShellEnvironmentPolicy {
+        ignore_default_excludes: true,
+        ..Default::default()
+    };
+    policy
+        .r#set
+        .insert("GIT_COMMITTER_NAME".to_string(), "Codex Bot".to_string());
+    policy.r#set.insert(
+        "GIT_COMMITTER_EMAIL".to_string(),
+        "noreply@example.com".to_string(),
+    );
+
+    let thread_id = ThreadId::new();
+    let result = populate_env(vars, &policy, Some(thread_id));
+
+    let mut expected: HashMap<String, String> = hashmap! {
+        "PATH".to_string() => "/usr/bin".to_string(),
+        "GIT_COMMITTER_NAME".to_string() => "Codex Bot".to_string(),
+        "GIT_COMMITTER_EMAIL".to_string() => "noreply@example.com".to_string(),
+    };
+    expected.insert(CODEX_THREAD_ID_ENV_VAR.to_string(), thread_id.to_string());
+
+    assert_eq!(result, expected);
+}
+
+#[test]
 fn populate_env_inserts_thread_id() {
     let vars = make_vars(&[("PATH", "/usr/bin")]);
     let policy = ShellEnvironmentPolicy::default();

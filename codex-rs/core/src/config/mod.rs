@@ -96,6 +96,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::commit_committer::CommitterIdentity;
 use crate::config::permissions::compile_permission_profile;
 use crate::config::permissions::get_readable_roots_required_for_codex_runtime;
 use crate::config::permissions::network_proxy_config_from_profile_network;
@@ -289,6 +290,13 @@ pub struct Config {
     /// - `Some("")` or whitespace-only: disable commit attribution
     /// - `Some("...")`: use the provided attribution text verbatim
     pub commit_attribution: Option<String>,
+
+    /// Optional git committer identity override for Codex-spawned commands.
+    ///
+    /// - `None`: use the existing git or user identity
+    /// - `Some("")` or whitespace-only: disable the override
+    /// - `Some("Name <email>")`: set `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`
+    pub commit_committer: Option<String>,
 
     /// Optional external notifier command. When set, Codex will spawn this
     /// program after each completed *turn* (i.e. when the agent finishes
@@ -1159,6 +1167,11 @@ pub struct ConfigToml {
     ///
     /// Set to an empty string to disable automatic commit attribution.
     pub commit_attribution: Option<String>,
+
+    /// Optional git committer identity override for Codex-spawned commands.
+    ///
+    /// Set to an empty string to disable the override. Must use `Name <email>` format.
+    pub commit_committer: Option<String>,
 
     /// When set, restricts ChatGPT login to a specific workspace identifier.
     #[serde(default)]
@@ -2298,7 +2311,26 @@ impl Config {
             })?
             .clone();
 
-        let shell_environment_policy = cfg.shell_environment_policy.into();
+        let commit_committer = cfg
+            .commit_committer
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(CommitterIdentity::parse)
+            .transpose()
+            .map_err(|message| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("commit_committer {message}"),
+                )
+            })?;
+        let mut shell_environment_policy: ShellEnvironmentPolicy =
+            cfg.shell_environment_policy.into();
+        if let Some(committer_identity) = commit_committer.as_ref() {
+            shell_environment_policy
+                .r#set
+                .extend(committer_identity.committer_env());
+        }
         let allow_login_shell = cfg.allow_login_shell.unwrap_or(true);
 
         let history = cfg.history.unwrap_or_default();
@@ -2443,6 +2475,7 @@ impl Config {
             "experimental compact prompt file",
         )?;
         let compact_prompt = compact_prompt.or(file_compact_prompt);
+        let commit_committer = commit_committer.map(|identity| identity.to_string());
         let js_repl_node_path = js_repl_node_path_override
             .or(config_profile.js_repl_node_path.map(Into::into))
             .or(cfg.js_repl_node_path.map(Into::into));
@@ -2588,6 +2621,7 @@ impl Config {
             developer_instructions,
             compact_prompt,
             commit_attribution,
+            commit_committer,
             // The config.toml omits "_mode" because it's a config file. However, "_mode"
             // is important in code to differentiate the mode from the store implementation.
             cli_auth_credentials_store_mode: cfg.cli_auth_credentials_store.unwrap_or_default(),
